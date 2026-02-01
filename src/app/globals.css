@@ -1,0 +1,64 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 30 33% 98%;
+  --fg: 222 20% 12%;
+  --muted: 30 20% 94%;
+  --border: 24 10% 86%;
+  --card: 0 0% 100%;
+  --success: 150 55% 36%;
+  --danger: 353 70% 45%;
+
+  /* default accent = magenta */
+  --accent: 337 70% 48%;
+  --accent2: 337 70% 85%;
+}
+
+html[data-accent="gold"] {
+  --accent: 40 80% 42%;
+  --accent2: 40 80% 85%;
+}
+
+* {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: hsl(var(--bg));
+  color: hsl(var(--fg));
+}
+
+::selection {
+  background: hsl(var(--accent2));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Range input polish for the designer sliders */
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  width: 18px;
+  border-radius: 9999px;
+  background: hsl(var(--accent));
+  border: 2px solid hsl(var(--card));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
+
+input[type="range"]::-moz-range-thumb {
+  height: 18px;
+  width: 18px;
+  border-radius: 9999px;
+  background: hsl(var(--accent));
+  border: 2px solid hsl(var(--card));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
