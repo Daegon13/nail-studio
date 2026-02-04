@@ -42,23 +42,57 @@ body {
   }
 }
 
-/* Range input polish for the designer sliders */
-input[type="range"]::-webkit-slider-thumb {
+/* Range sliders (Designer ColorLab) */
+input[type="range"].range {
   -webkit-appearance: none;
   appearance: none;
-  height: 18px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid hsl(var(--border));
+  background: transparent;
+}
+input[type="range"].range::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid hsl(var(--border));
+  background: var(--range-bg, hsl(var(--muted)));
+}
+input[type="range"].range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
   width: 18px;
-  border-radius: 9999px;
-  background: hsl(var(--accent));
-  border: 2px solid hsl(var(--card));
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+  height: 18px;
+  border-radius: 999px;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 6px 16px rgba(0,0,0,.12);
+  margin-top: -5px;
+}
+input[type="range"].range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 6px 16px rgba(0,0,0,.12);
+}
+input[type="range"].range::-moz-range-track {
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid hsl(var(--border));
+  background: var(--range-bg, hsl(var(--muted)));
 }
 
-input[type="range"]::-moz-range-thumb {
-  height: 18px;
-  width: 18px;
-  border-radius: 9999px;
-  background: hsl(var(--accent));
-  border: 2px solid hsl(var(--card));
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+/* SVG shine micro-animation (metallic finish) */
+.nail-metallic-shine {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nailShine 2.8s ease-in-out infinite;
+}
+
+@keyframes nailShine {
+  0% { transform: translateX(-28px); opacity: 0.0; }
+  20% { opacity: 0.35; }
+  55% { transform: translateX(28px); opacity: 0.22; }
+  100% { transform: translateX(64px); opacity: 0.0; }
 }

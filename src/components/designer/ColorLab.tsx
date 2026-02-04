@@ -1,189 +1,223 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { clamp, hexToHsv, hsvToHex, mixHex } from "@/lib/color";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Input } from "@/components/ui/Input";
+import { Badge } from "@/components/ui/Badge";
 import { cx } from "@/lib/format";
+import { hexToHsv, hsvToHex, normalizeHex, perceivedLuma } from "@/lib/color";
 
-type Props = {
+/**
+ * Color editor MVP: full HSV (hue/sat/value) + HEX + palette swatches.
+ *
+ * Nota UX: el hue slider usa un background arcoiris para “leer” rápido el espectro.
+ */
+export function ColorLab({
+  label,
+  valueHex,
+  onChange,
+  palette
+}: {
   label: string;
-  value: string; // hex
+  valueHex: string;
   onChange: (hex: string) => void;
-  // Quick picks help reduce "decision fatigue" while still allowing full-spectrum.
-  quickPicks?: string[];
-};
-
-export function ColorLab({ label, value, onChange, quickPicks }: Props) {
-  const [hex, setHex] = useState(value);
-  const [hsv, setHsv] = useState(() => hexToHsv(value));
+  palette?: string[];
+}) {
+  const parsed = useMemo(() => hexToHsv(valueHex) ?? { h: 337, s: 14, v: 95 }, [valueHex]);
+  const [h, setH] = useState(parsed.h);
+  const [s, setS] = useState(parsed.s);
+  const [v, setV] = useState(parsed.v);
+  const [hexText, setHexText] = useState(valueHex);
 
   useEffect(() => {
-    setHex(value);
-    setHsv(hexToHsv(value));
-  }, [value]);
+    const next = hexToHsv(valueHex);
+    if (next) {
+      setH(next.h);
+      setS(next.s);
+      setV(next.v);
+    }
+    setHexText(valueHex);
+  }, [valueHex]);
 
-  const hueBg = useMemo(
-    () =>
-      `linear-gradient(to right, 
-        #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)`,
-    []
-  );
+  const derivedHex = useMemo(() => hsvToHex(h, s, v), [h, s, v]);
+
+  useEffect(() => {
+    // Empuja cambios de sliders hacia arriba. Evita loops comparando contra el valor actual.
+    if (derivedHex.toLowerCase() !== valueHex.toLowerCase()) onChange(derivedHex);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [derivedHex]);
+
+  const hueBg =
+    "linear-gradient(90deg,#ff0000 0%,#ffff00 16%,#00ff00 33%,#00ffff 50%,#0000ff 66%,#ff00ff 83%,#ff0000 100%)";
 
   const satBg = useMemo(() => {
-    // gray -> fully saturated at current hue/value
-    const full = hsvToHex({ h: hsv.h, s: 100, v: hsv.v });
-    const gray = hsvToHex({ h: hsv.h, s: 0, v: hsv.v });
-    return `linear-gradient(to right, ${gray} 0%, ${full} 100%)`;
-  }, [hsv.h, hsv.v]);
+    const c1 = hsvToHex(h, 0, v);
+    const c2 = hsvToHex(h, 100, v);
+    return `linear-gradient(90deg, ${c1}, ${c2})`;
+  }, [h, v]);
 
   const valBg = useMemo(() => {
-    const bright = hsvToHex({ h: hsv.h, s: hsv.s, v: 100 });
-    const dark = hsvToHex({ h: hsv.h, s: hsv.s, v: 0 });
-    return `linear-gradient(to right, ${dark} 0%, ${bright} 100%)`;
-  }, [hsv.h, hsv.s]);
+    const c1 = hsvToHex(h, s, 0);
+    const c2 = hsvToHex(h, s, 100);
+    return `linear-gradient(90deg, ${c1}, ${c2})`;
+  }, [h, s]);
 
-  function commit(next: { h?: number; s?: number; v?: number }) {
-    const nh = typeof next.h === "number" ? clamp(next.h, 0, 360) : hsv.h;
-    const ns = typeof next.s === "number" ? clamp(next.s, 0, 100) : hsv.s;
-    const nv = typeof next.v === "number" ? clamp(next.v, 0, 100) : hsv.v;
-    const nextHex = hsvToHex({ h: nh, s: ns, v: nv });
-    setHsv({ h: nh, s: ns, v: nv });
-    setHex(nextHex);
-    onChange(nextHex);
+  // 2D Saturación/Brillo picker (más “app-like” y más rápido en mobile)
+  const sbRef = useRef<HTMLDivElement | null>(null);
+  const sbHue = useMemo(() => hsvToHex(h, 100, 100), [h]);
+
+  function setSBFromPointer(clientX: number, clientY: number) {
+    const el = sbRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const x = Math.min(Math.max(0, clientX - r.left), r.width);
+    const y = Math.min(Math.max(0, clientY - r.top), r.height);
+    const nextS = (x / r.width) * 100;
+    const nextV = (1 - y / r.height) * 100;
+    setS(nextS);
+    setV(nextV);
   }
 
-  function commitHex(raw: string) {
-    const cleaned = raw.trim();
-    setHex(cleaned);
-    // Allow incomplete typing; only commit when valid.
-    if (/^#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(cleaned)) {
-      const normalized = cleaned.startsWith("#") ? cleaned : `#${cleaned}`;
-      const nextHsv = hexToHsv(normalized);
-      setHsv(nextHsv);
-      onChange(normalized.length === 4 ? normalizeShortHex(normalized) : normalized);
-    }
+  function applyHex(next: string) {
+    const normalized = normalizeHex(next, valueHex);
+    onChange(normalized);
   }
-
-  function normalizeShortHex(h: string) {
-    // #rgb -> #rrggbb
-    const r = h[1];
-    const g = h[2];
-    const b = h[3];
-    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
-  }
-
-  const picks = quickPicks ?? ["#f5f1eb", "#f2d7df", "#eaded2", "#d7c0d0", "#b43b5e"];
-  const computedText = useMemo(() => {
-    // Choose readable text color for preview chip.
-    const black = mixHex(hex, "#000000", 0.85);
-    const white = mixHex(hex, "#ffffff", 0.85);
-    // crude heuristic: if value is low, use white.
-    return hsv.v < 55 ? white : black;
-  }, [hex, hsv.v]);
 
   return (
     <div className="rounded-2xl border border-border bg-bg p-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-xs font-semibold text-fg/70">{label}</div>
-          <div className="mt-0.5 text-xs text-fg/55">Hue + saturación + brillo (HSV)</div>
+          <div className="text-sm font-semibold">{label}</div>
+          <div className="mt-1 text-xs text-fg/60">Hue · Saturación · Brillo + HEX</div>
         </div>
         <div className="flex items-center gap-2">
-          <div className="h-8 w-8 rounded-xl border border-border" style={{ background: hex }} />
-          <input
-            value={hex}
-            onChange={(e) => commitHex(e.target.value)}
-            className="w-[120px] rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-accent"
-            placeholder="#f2d7df"
-            inputMode="text"
-            aria-label={`${label} hex`}
+          <div
+            className={cx(
+              "h-8 w-8 rounded-full border border-border",
+              perceivedLuma(derivedHex) > 0.85 ? "shadow-inner" : ""
+            )}
+            style={{ background: derivedHex }}
+            title={derivedHex}
           />
+          <Badge variant="muted" className="font-mono">
+            {derivedHex.toUpperCase()}
+          </Badge>
         </div>
       </div>
 
       <div className="mt-4 grid gap-3">
-        <Slider
-          title="Hue"
-          value={hsv.h}
-          min={0}
-          max={360}
-          step={1}
-          onChange={(v) => commit({ h: v })}
-          style={{ background: hueBg }}
-        />
-        <Slider
-          title="Saturación"
-          value={hsv.s}
-          min={0}
-          max={100}
-          step={1}
-          onChange={(v) => commit({ s: v })}
-          style={{ background: satBg }}
-        />
-        <Slider
-          title="Brillo"
-          value={hsv.v}
-          min={0}
-          max={100}
-          step={1}
-          onChange={(v) => commit({ v })}
-          style={{ background: valBg }}
-        />
-      </div>
+        <Slider label="Hue" value={h} max={360} onChange={(n) => setH(n)} background={hueBg} />
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <div className="text-xs text-fg/55">Quick picks</div>
-        {picks.map((c) => (
-          <button
-            key={c}
-            onClick={() => onChange(c)}
-            className={cx(
-              "h-7 w-7 rounded-full border border-border transition",
-              value.toLowerCase() === c.toLowerCase() ? "ring-2 ring-accent" : "hover:scale-[1.03]"
-            )}
-            style={{ background: c }}
-            title={c}
-          />
-        ))}
-        <div className="ml-auto rounded-xl border border-border px-3 py-2 text-xs" style={{ background: hex, color: computedText }}>
-          {hex.toLowerCase()}
+        {/* 2D picker: más rápido que dos sliders en mobile, y se siente “app” */}
+        <div className="grid gap-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-fg/60">Saturación · Brillo</span>
+            <span className="font-medium text-fg/70">
+              {Math.round(s)}% · {Math.round(v)}%
+            </span>
+          </div>
+          <div
+            ref={sbRef}
+            className="relative h-32 w-full overflow-hidden rounded-2xl border border-border touch-none"
+            style={{
+              background: `linear-gradient(to top, rgba(0,0,0,1), rgba(0,0,0,0)), linear-gradient(to right, #fff, ${sbHue})`
+            }}
+            onPointerDown={(e) => {
+              (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+              setSBFromPointer(e.clientX, e.clientY);
+            }}
+            onPointerMove={(e) => {
+              if (e.buttons === 1 || e.pointerType === "touch") setSBFromPointer(e.clientX, e.clientY);
+            }}
+            aria-label="Selector de saturación y brillo"
+          >
+            {/* knob */}
+            <div
+              className="absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white shadow-soft"
+              style={{
+                left: `${s}%`,
+                top: `${100 - v}%`,
+                background: derivedHex
+              }}
+            />
+          </div>
+          <div className="grid gap-2 md:grid-cols-2">
+            <Slider label="Saturación (ajuste fino)" value={s} max={100} onChange={(n) => setS(n)} background={satBg} />
+            <Slider label="Brillo (ajuste fino)" value={v} max={100} onChange={(n) => setV(n)} background={valBg} />
+          </div>
         </div>
+
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
+          <Input
+            value={hexText}
+            onChange={(e) => setHexText(e.target.value)}
+            onBlur={() => applyHex(hexText)}
+            placeholder="#RRGGBB"
+            inputMode="text"
+          />
+          <button
+            type="button"
+            className={cx(
+              "h-11 rounded-xl border border-border bg-card px-3 text-sm font-medium transition hover:bg-muted",
+              "sm:w-[140px]"
+            )}
+            onClick={() => applyHex(hexText)}
+          >
+            Aplicar
+          </button>
+        </div>
+
+        {palette?.length ? (
+          <div>
+            <div className="mb-2 text-xs font-medium text-fg/60">Paleta</div>
+            <div className="flex flex-wrap gap-2">
+              {palette.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={cx(
+                    "h-9 w-9 rounded-full border border-border transition hover:-translate-y-[1px] hover:shadow-soft",
+                    derivedHex.toLowerCase() === c.toLowerCase() ? "ring-2 ring-accent" : ""
+                  )}
+                  style={{ background: c }}
+                  onClick={() => applyHex(c)}
+                  title={c}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );
 }
 
 function Slider({
-  title,
+  label,
   value,
-  min,
   max,
-  step,
   onChange,
-  style
+  background
 }: {
-  title: string;
+  label: string;
   value: number;
-  min: number;
   max: number;
-  step: number;
   onChange: (n: number) => void;
-  style?: CSSProperties;
+  background: string;
 }) {
   return (
-    <div className="grid gap-2">
-      <div className="flex items-center justify-between">
-        <div className="text-xs font-semibold text-fg/70">{title}</div>
-        <div className="text-xs text-fg/55">{Math.round(value)}</div>
+    <div className="grid gap-1">
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-fg/60">{label}</span>
+        <span className="font-medium text-fg/70">{Math.round(value)}</span>
       </div>
       <input
         type="range"
-        value={value}
-        min={min}
+        className="range w-full"
+        min={0}
         max={max}
-        step={step}
+        value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="h-2 w-full cursor-pointer appearance-none rounded-full outline-none"
-        style={style}
+        style={{ ["--range-bg" as any]: background } as any}
       />
     </div>
   );

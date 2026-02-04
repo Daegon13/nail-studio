@@ -2,7 +2,17 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { NailDesign, NailShape, NailLength, NailBase, NailComplexity, NailFinish, Service, Technique } from "@/types";
+import type {
+  Inspiration,
+  NailBase,
+  NailComplexity,
+  NailDesign,
+  NailFinish,
+  NailLength,
+  NailShape,
+  Service,
+  Technique
+} from "@/types";
 import { services, techniques } from "@/data/nails";
 
 type DesignDraft = {
@@ -11,6 +21,8 @@ type DesignDraft = {
   base: NailBase;
   stickers: NailDesign["stickers"];
   complexity: NailComplexity;
+  finish?: NailFinish;
+  inspiration?: Inspiration;
 };
 
 type DesignState = {
@@ -30,13 +42,9 @@ function baseLabel(base: NailBase) {
   return "Ombré";
 }
 
-function finishLabel(finish?: NailFinish) {
-  const f = finish ?? "glossy";
-  return f === "matte" ? "mate" : f === "metallic" ? "metalizado" : "brillante";
-}
-
-function getFinish(base: NailBase): NailFinish {
-  return (base.finish ?? "glossy") as NailFinish;
+function finishLabel(f?: NailFinish) {
+  const fin = f ?? "glossy";
+  return fin === "glossy" ? "Brillante" : fin === "matte" ? "Mate" : "Metalizado";
 }
 
 function shapeLabel(s: NailShape) {
@@ -59,7 +67,7 @@ function pickService(d: DesignDraft, svc: Service[]) {
 }
 
 function pickTechnique(d: DesignDraft, serviceId: string, techs: Technique[]) {
-  const wantsArt = d.complexity === "pro" || d.stickers.length > 0 || d.base.kind !== "solid";
+  const wantsArt = d.complexity === "pro" || d.stickers.length > 0 || d.base.kind !== "solid" || d.finish === "metallic";
   if (wantsArt) return techs.find((t) => t.id === "tech-mica") ?? techs[0];
   if (serviceId === "svc-softgel" || serviceId === "svc-kapping") return techs.find((t) => t.id === "tech-romi") ?? techs[0];
   return techs.find((t) => t.id === "tech-sofi") ?? techs[0];
@@ -75,11 +83,11 @@ function pickAddOns(d: DesignDraft, service: Service) {
   // Base french/ombré = detalle seguro
   if (d.base.kind !== "solid") add("a-diseno");
 
-  // Material: metalizado suele implicar chrome/polvo, lo tratamos como upsell "natural".
-  if (getFinish(d.base) === "metallic") add("a-chrome");
-
   // Stickers / nail art => nailart
   if (d.stickers.length) add("a-nailart-2");
+
+  // Acabado metálico => chrome
+  if (d.finish === "metallic") add("a-chrome");
 
   // Complejidad sube upsell
   if (d.complexity === "media") {
@@ -104,7 +112,7 @@ function pickAddOns(d: DesignDraft, service: Service) {
 
 function buildLabel(d: DesignDraft) {
   const base = baseLabel(d.base);
-  const finish = finishLabel(d.base.finish);
+  const finish = finishLabel(d.finish);
   return `${shapeLabel(d.shape)} · ${lengthLabel(d.length)} · ${base} · ${finish} · ${complexityLabel(d.complexity)}`;
 }
 
@@ -112,8 +120,9 @@ function buildNotes(d: DesignDraft) {
   const parts: string[] = [];
   parts.push(`Diseño: ${shapeLabel(d.shape)} ${lengthLabel(d.length)}`);
   parts.push(`Base: ${baseLabel(d.base)}`);
-  parts.push(`Material: ${finishLabel(d.base.finish)}`);
+  parts.push(`Acabado: ${finishLabel(d.finish)}`);
   if (d.stickers.length) parts.push(`Detalles: ${d.stickers.join(", ")}`);
+  if (d.inspiration?.imageDataUrl) parts.push("Inspo: referencia adjunta (demo)");
   parts.push(`Complejidad: ${complexityLabel(d.complexity)}`);
   return parts.join(" · ");
 }

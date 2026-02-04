@@ -8,10 +8,11 @@ export default function ReservarPage({
 }) {
   const service = typeof searchParams?.service === "string" ? searchParams?.service : null;
   const designId = typeof searchParams?.design === "string" ? searchParams?.design : null;
+  const shareToken = typeof searchParams?.d === "string" ? searchParams?.d : null;
 
   return (
     <PageContainer>
-      <BookingFlow preselectServiceId={service} designId={designId} />
+      <BookingFlow preselectServiceId={service} designId={designId} shareToken={shareToken} />
     </PageContainer>
   );
 }

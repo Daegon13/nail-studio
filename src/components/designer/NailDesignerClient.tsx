@@ -1,19 +1,34 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { services, techniques } from "@/data/nails";
-import type { NailBase, NailComplexity, NailFinish, NailLength, NailShape } from "@/types";
+import type { Inspiration, NailBase, NailComplexity, NailFinish, NailLength, NailShape } from "@/types";
 import { useDesignStore } from "@/store/designStore";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
 import { formatUYU, cx } from "@/lib/format";
+import { decodeSharePayload, encodeSharePayload } from "@/lib/share";
 import { NailPreview } from "@/components/designer/NailPreview";
+import { HandPreview } from "@/components/designer/HandPreview";
 import { ColorLab } from "@/components/designer/ColorLab";
-import { Trash2, Wand2 } from "lucide-react";
+import { InspirationImport } from "@/components/designer/InspirationImport";
+import { Copy, Share2, Trash2, Wand2 } from "lucide-react";
+import { EditorAccordion } from "@/components/designer/EditorAccordion";
 
 type Step = 1 | 2 | 3 | 4 | 5;
+
+type SharePayloadV1 = {
+  v: 1;
+  shape: NailShape;
+  length: NailLength;
+  base: NailBase;
+  finish?: NailFinish;
+  stickers: string[];
+  complexity: NailComplexity;
+  inspiration?: { palette?: string[]; fileName?: string };
+};
 
 const shapes: { id: NailShape; title: string; desc: string }[] = [
   { id: "almendra", title: "Almendra", desc: "Elegante, estiliza." },
@@ -26,6 +41,12 @@ const lengths: { id: NailLength; title: string; desc: string }[] = [
   { id: "corto", title: "Corto", desc: "Práctico, minimal." },
   { id: "medio", title: "Medio", desc: "Equilibrio ideal." },
   { id: "largo", title: "Largo", desc: "Extensiones / presencia." }
+];
+
+const finishes: { id: NailFinish; title: string; desc: string; hint: string }[] = [
+  { id: "glossy", title: "Brillante", desc: "Efecto ‘glass’ y look premium.", hint: "recomendado" },
+  { id: "matte", title: "Mate", desc: "Suave, moderno, elegante.", hint: "tendencia" },
+  { id: "metallic", title: "Metalizado", desc: "Chrome/metallic: sube el impacto.", hint: "upsell" }
 ];
 
 const complexities: { id: NailComplexity; title: string; desc: string; hint: string }[] = [
@@ -42,8 +63,13 @@ const stickers: { id: "line" | "dots" | "heart" | "star" | "flower"; title: stri
   { id: "flower", title: "Flor" }
 ];
 
+const DEFAULT_PICKS = ["#f2d7df", "#eaded2", "#f5f1eb", "#d7c0d0", "#f7c8d8", "#e6c2b2", "#d8b4a0"];
+
+type ApplyTarget = "base" | "tip" | "from" | "to";
+
 export function NailDesignerClient() {
   const router = useRouter();
+  const params = useSearchParams();
   const designs = useDesignStore((s) => s.designs);
   const save = useDesignStore((s) => s.save);
   const remove = useDesignStore((s) => s.remove);
@@ -51,14 +77,87 @@ export function NailDesignerClient() {
   const [step, setStep] = useState<Step>(1);
   const [shape, setShape] = useState<NailShape>("almendra");
   const [length, setLength] = useState<NailLength>("corto");
-  const [base, setBase] = useState<NailBase>({ kind: "solid", color: "#f2d7df", finish: "glossy" });
+  const [base, setBase] = useState<NailBase>({ kind: "solid", color: "#f2d7df" });
+  const [finish, setFinish] = useState<NailFinish>("glossy");
+  const [previewMode, setPreviewMode] = useState<"nails" | "hand">("hand");
+  const [skinTone, setSkinTone] = useState<"light" | "medium" | "deep">("light");
+  const [inspiration, setInspiration] = useState<Inspiration | undefined>(undefined);
+  const [applyTarget, setApplyTarget] = useState<ApplyTarget>("base");
   const [pickedStickers, setPickedStickers] = useState<(typeof stickers)[number]["id"][]>([]);
   const [complexity, setComplexity] = useState<NailComplexity>("simple");
 
+const [copied, setCopied] = useState(false);
+
+const shareUrl = useMemo(() => {
+  const payload: SharePayloadV1 = {
+    v: 1,
+    shape,
+    length,
+    base,
+    finish,
+    stickers: pickedStickers,
+    complexity,
+    inspiration: inspiration?.palette?.length
+      ? { palette: inspiration.palette.slice(0, 8), fileName: inspiration.fileName }
+      : undefined
+  };
+
+  const token = encodeSharePayload(payload);
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  // Share links should open a conversion-friendly preview page (no editor friction).
+  // The preview page still lets users jump into the editor if they want to tweak.
+  return `${origin}/share?d=${token}`;
+}, [shape, length, base, finish, pickedStickers, complexity, inspiration]);
+
+async function copyShareLink() {
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1200);
+  } catch {
+    // Ignore (clipboard permission / insecure context)
+  }
+}
+
+function openWhatsAppShare() {
+  const msg = `Te paso el diseño que armé. ¿Lo hacemos así?\n${shareUrl}`;
+  const wa = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  window.open(wa, "_blank", "noopener,noreferrer");
+}
+
+  const palette = inspiration?.palette ?? [];
+
   const draft = useMemo(
-    () => ({ shape, length, base, stickers: pickedStickers, complexity }),
-    [shape, length, base, pickedStickers, complexity]
+    () => ({ shape, length, base, finish, inspiration, stickers: pickedStickers, complexity }),
+    [shape, length, base, finish, inspiration, pickedStickers, complexity]
   );
+
+  // --- Load from share link (no backend) ---
+  const [shareLoaded, setShareLoaded] = useState(false);
+  useEffect(() => {
+  if (shareLoaded) return;
+  const token = params.get("d");
+  if (!token) return;
+  const payload = decodeSharePayload<SharePayloadV1>(token);
+  if (!payload || payload.v !== 1) return;
+
+  setShape(payload.shape);
+  setLength(payload.length);
+  setBase(payload.base);
+  if (payload.finish) setFinish(payload.finish);
+  setPickedStickers((payload.stickers ?? []) as any);
+  setComplexity(payload.complexity ?? "simple");
+
+  // keep inspiration tiny: palette + filename only
+  if (payload.inspiration?.palette?.length) {
+    setInspiration({ palette: payload.inspiration.palette, fileName: payload.inspiration.fileName });
+  }
+
+  // jump to step 3 (color) so user can tweak instantly
+  setStep(3);
+  setShareLoaded(true);
+  }, [params, shareLoaded]);
+
 
   const recommendation = useMemo(() => {
     // Usa las mismas heurísticas del store, pero mostrando info "en vivo".
@@ -72,7 +171,7 @@ export function NailDesignerClient() {
         : services.find((s) => s.id === "svc-gel-base");
     const service = svc ?? services[0];
 
-    const wantsArt = complexity === "pro" || pickedStickers.length > 0 || base.kind !== "solid";
+    const wantsArt = complexity === "pro" || pickedStickers.length > 0 || base.kind !== "solid" || finish === "metallic";
     const tech = wantsArt
       ? techniques.find((t) => t.id === "tech-mica")
       : service.id === "svc-softgel" || service.id === "svc-kapping"
@@ -82,19 +181,20 @@ export function NailDesignerClient() {
 
     const wants = {
       frenchOrOmbre: base.kind !== "solid",
-      metallic: (base.finish ?? "glossy") === "metallic",
       stickers: pickedStickers.length,
       mid: complexity === "media",
       pro: complexity === "pro",
       mediumLength: length === "medio",
-      longLength: length === "largo"
+      longLength: length === "largo",
+      metallic: finish === "metallic"
     };
 
-    const add = (id: string, list: string[]) => (service.addons.some((a) => a.id === id) && !list.includes(id) ? [...list, id] : list);
+    const add = (id: string, list: string[]) =>
+      service.addons.some((a) => a.id === id) && !list.includes(id) ? [...list, id] : list;
     let addOnIds: string[] = [];
-    if (wants.metallic) addOnIds = add("a-chrome", addOnIds);
     if (wants.frenchOrOmbre) addOnIds = add("a-diseno", addOnIds);
     if (wants.stickers) addOnIds = add("a-nailart-2", addOnIds);
+    if (wants.metallic) addOnIds = add("a-chrome", addOnIds);
     if (wants.mid) {
       addOnIds = add("a-diseno", addOnIds);
       addOnIds = add("a-cuticula", addOnIds);
@@ -112,29 +212,10 @@ export function NailDesignerClient() {
     const duration = service.durationMin + addOns.reduce((s, a) => s + (a.durationMin ?? 0), 0);
 
     return { service, technique, addOns, addOnIds, total, duration };
-  }, [base.kind, base.finish, complexity, length, pickedStickers]);
+  }, [base.kind, complexity, finish, length, pickedStickers]);
 
   function toggleSticker(id: (typeof stickers)[number]["id"]) {
     setPickedStickers((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  }
-
-  function setFinish(finish: NailFinish) {
-    setBase((b) => ({ ...b, finish } as NailBase));
-  }
-
-  function updateColor(part: "solid" | "base" | "tip" | "from" | "to", hex: string) {
-    setBase((b) => {
-      if (b.kind === "solid" && part === "solid") return { ...b, color: hex };
-      if (b.kind === "french") {
-        if (part === "base") return { ...b, baseColor: hex };
-        if (part === "tip") return { ...b, tipColor: hex };
-      }
-      if (b.kind === "ombre") {
-        if (part === "from") return { ...b, from: hex };
-        if (part === "to") return { ...b, to: hex };
-      }
-      return b;
-    });
   }
 
   function canNext() {
@@ -159,11 +240,73 @@ export function NailDesignerClient() {
     if (goBook) router.push(`/reservar?design=${encodeURIComponent(design.id)}`);
   }
 
+  function setBaseKind(kind: "solid" | "french" | "ombre") {
+    if (kind === "solid") {
+      setBase({ kind: "solid", color: (base.kind === "solid" ? base.color : "#f2d7df") });
+      setApplyTarget("base");
+      return;
+    }
+    if (kind === "french") {
+      setBase({ kind: "french", baseColor: "#f5f1eb", tipColor: "#ffffff" });
+      setApplyTarget("base");
+      return;
+    }
+    setBase({ kind: "ombre", from: "#f5f1eb", to: "#f2d7df" });
+    setApplyTarget("from");
+  }
+
+  function applyColor(hex: string) {
+    const tgt = effectiveApplyTarget;
+    if (base.kind === "solid") {
+      setBase({ kind: "solid", color: hex });
+      return;
+    }
+    if (base.kind === "french") {
+      if (tgt === "tip") setBase({ kind: "french", baseColor: base.baseColor, tipColor: hex });
+      else setBase({ kind: "french", baseColor: hex, tipColor: base.tipColor });
+      return;
+    }
+    // ombre
+    if (tgt === "to") setBase({ kind: "ombre", from: base.from, to: hex });
+    else setBase({ kind: "ombre", from: hex, to: base.to });
+  }
+
+  function autoApplyPalette() {
+    if (!palette.length) return;
+    const c1 = palette[0];
+    const c2 = palette[1] ?? palette[0];
+    if (base.kind === "solid") {
+      setBase({ kind: "solid", color: c1 });
+      return;
+    }
+    if (base.kind === "french") {
+      setBase({ kind: "french", baseColor: c1, tipColor: c2 === c1 ? "#ffffff" : c2 });
+      return;
+    }
+    setBase({ kind: "ombre", from: c1, to: c2 === c1 ? "#f2d7df" : c2 });
+  }
+
+  const applyTargets: { id: ApplyTarget; label: string }[] = useMemo(() => {
+    if (base.kind === "solid") return [{ id: "base", label: "Base" }];
+    if (base.kind === "french") return [
+      { id: "base", label: "Base" },
+      { id: "tip", label: "Punta" }
+    ];
+    return [
+      { id: "from", label: "De" },
+      { id: "to", label: "A" }
+    ];
+  }, [base.kind]);
+
+  const effectiveApplyTarget = applyTargets.some((t) => t.id === applyTarget) ? applyTarget : applyTargets[0].id;
+
   return (
     <div className="grid gap-6">
       <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
-          <Badge variant="accent" className="mb-3">Feature diferenciador</Badge>
+          <Badge variant="accent" className="mb-3">
+            Feature diferenciador
+          </Badge>
           <h1 className="text-3xl font-semibold tracking-tight">Diseñador Lite</h1>
           <p className="mt-1 text-sm text-fg/65">
             Un configurador guiado para elegir el set en 30–60s y reservar sin ir a WhatsApp.
@@ -175,8 +318,8 @@ export function NailDesignerClient() {
         </div>
       </header>
 
-      <div className="grid gap-6 md:grid-cols-[1.3fr_0.7fr]">
-        <div className="space-y-4">
+      <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
+        <div className="space-y-4 order-2 lg:order-1">
           <DesignerStepper step={step} />
 
           {step === 1 ? (
@@ -185,7 +328,13 @@ export function NailDesignerClient() {
               <p className="mt-1 text-sm text-fg/65">El look cambia mucho con la forma, así que lo elegimos primero.</p>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
                 {shapes.map((s) => (
-                  <OptionCard key={s.id} active={shape === s.id} title={s.title} desc={s.desc} onClick={() => setShape(s.id)} />
+                  <OptionCard
+                    key={s.id}
+                    active={shape === s.id}
+                    title={s.title}
+                    desc={s.desc}
+                    onClick={() => setShape(s.id)}
+                  />
                 ))}
               </div>
             </Card>
@@ -197,7 +346,13 @@ export function NailDesignerClient() {
               <p className="mt-1 text-sm text-fg/65">Largo define técnica sugerida y posibles extensiones.</p>
               <div className="mt-4 grid gap-3 md:grid-cols-3">
                 {lengths.map((l) => (
-                  <OptionCard key={l.id} active={length === l.id} title={l.title} desc={l.desc} onClick={() => setLength(l.id)} />
+                  <OptionCard
+                    key={l.id}
+                    active={length === l.id}
+                    title={l.title}
+                    desc={l.desc}
+                    onClick={() => setLength(l.id)}
+                  />
                 ))}
               </div>
             </Card>
@@ -205,78 +360,37 @@ export function NailDesignerClient() {
 
           {step === 3 ? (
             <Card className="p-5">
-              <div className="text-sm font-semibold">3) Base</div>
+              <div className="text-sm font-semibold">3) Color y acabado</div>
               <p className="mt-1 text-sm text-fg/65">
-                Elegí estilo de base, material y color. El material <span className="font-semibold">metalizado</span> habilita el upsell (Chrome).
+                Elegí tipo de base, definí colores con precisión (hue/sat/brillo) y el material (mate/brillante/metalizado).
               </p>
 
               {/* Base kind */}
               <div className="mt-4 grid gap-3 md:grid-cols-3">
                 <button
-                  onClick={() =>
-                    setBase((b) => ({
-                      kind: "solid",
-                      color: b.kind === "solid" ? b.color : "#f2d7df",
-                      finish: b.finish ?? "glossy"
-                    }))
-                  }
+                  onClick={() => setBaseKind("solid")}
                   className={cx(
                     "rounded-2xl border p-4 text-left transition",
                     base.kind === "solid" ? "border-accent bg-accent/10" : "border-border bg-bg hover:bg-muted"
                   )}
                 >
                   <div className={cx("text-sm font-semibold", base.kind === "solid" ? "text-accent" : "text-fg")}>Sólida</div>
-                  <div className="mt-1 text-xs text-fg/65">Más rápida de reservar.</div>
-                  <div className="mt-3 flex gap-2">
-                    {["#f2d7df", "#eaded2", "#f5f1eb", "#d7c0d0"].map((c) => (
-                      <button
-                        key={c}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setBase((b) => ({ kind: "solid", color: c, finish: b.finish ?? "glossy" }));
-                        }}
-                        className={cx(
-                          "h-8 w-8 rounded-full border border-border transition",
-                          base.kind === "solid" && base.color.toLowerCase() === c.toLowerCase() ? "ring-2 ring-accent" : "hover:scale-[1.03]"
-                        )}
-                        style={{ background: c }}
-                        title={c}
-                      />
-                    ))}
-                  </div>
+                  <div className="mt-1 text-xs text-fg/65">Nude / Rosé / Milky</div>
                 </button>
 
                 <button
-                  onClick={() =>
-                    setBase((b) => ({
-                      kind: "french",
-                      baseColor: b.kind === "french" ? b.baseColor : "#f5f1eb",
-                      tipColor: b.kind === "french" ? b.tipColor : "#ffffff",
-                      finish: b.finish ?? "glossy"
-                    }))
-                  }
+                  onClick={() => setBaseKind("french")}
                   className={cx(
                     "rounded-2xl border p-4 text-left transition",
                     base.kind === "french" ? "border-accent bg-accent/10" : "border-border bg-bg hover:bg-muted"
                   )}
                 >
                   <div className={cx("text-sm font-semibold", base.kind === "french" ? "text-accent" : "text-fg")}>French</div>
-                  <div className="mt-1 text-xs text-fg/65">Clásico y premium.</div>
-                  <div className="mt-3 flex gap-2">
-                    <div className="h-8 w-8 rounded-full border border-border" style={{ background: base.kind === "french" ? base.baseColor : "#f5f1eb" }} />
-                    <div className="h-8 w-8 rounded-full border border-border" style={{ background: base.kind === "french" ? base.tipColor : "#ffffff" }} />
-                  </div>
+                  <div className="mt-1 text-xs text-fg/65">Clásico + minimal.</div>
                 </button>
 
                 <button
-                  onClick={() =>
-                    setBase((b) => ({
-                      kind: "ombre",
-                      from: b.kind === "ombre" ? b.from : "#f5f1eb",
-                      to: b.kind === "ombre" ? b.to : "#f2d7df",
-                      finish: b.finish ?? "glossy"
-                    }))
-                  }
+                  onClick={() => setBaseKind("ombre")}
                   className={cx(
                     "rounded-2xl border p-4 text-left transition",
                     base.kind === "ombre" ? "border-accent bg-accent/10" : "border-border bg-bg hover:bg-muted"
@@ -284,102 +398,123 @@ export function NailDesignerClient() {
                 >
                   <div className={cx("text-sm font-semibold", base.kind === "ombre" ? "text-accent" : "text-fg")}>Ombré</div>
                   <div className="mt-1 text-xs text-fg/65">Degradé suave.</div>
-                  <div
-                    className="mt-3 h-8 w-full rounded-full border border-border"
-                    style={{
-                      background:
-                        base.kind === "ombre" ? `linear-gradient(90deg, ${base.from}, ${base.to})` : "linear-gradient(90deg, #f5f1eb, #f2d7df)"
-                    }}
-                  />
                 </button>
               </div>
 
-              {/* Material + color lab */}
-              <div className="mt-5 grid gap-4">
-                <div>
-                  <div className="text-sm font-semibold">Material</div>
-                  <p className="mt-1 text-xs text-fg/60">Cambia el acabado del preview. Metalizado puede sugerir el add-on "Chrome".</p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                    <FinishCard
-                      active={(base.finish ?? "glossy") === "glossy"}
-                      title="Brillante"
-                      desc="Look gel clásico."
-                      onClick={() => setFinish("glossy")}
-                    />
-                    <FinishCard
-                      active={(base.finish ?? "glossy") === "matte"}
-                      title="Mate"
-                      desc="Moderno, suave."
-                      onClick={() => setFinish("matte")}
-                    />
-                    <FinishCard
-                      active={(base.finish ?? "glossy") === "metallic"}
-                      title="Metalizado"
-                      desc="Chrome / espejo."
-                      onClick={() => setFinish("metallic")}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-sm font-semibold">Color</div>
-                  <p className="mt-1 text-xs text-fg/60">Elegí cualquier tono + saturación + brillo. Quick picks para ir rápido.</p>
-
-                  {base.kind === "solid" ? (
-                    <div className="mt-3">
-                      <ColorLab
-                        label="Color principal"
-                        value={base.color}
-                        onChange={(hex) => updateColor("solid", hex)}
-                        quickPicks={["#f5f1eb", "#f2d7df", "#eaded2", "#d7c0d0", "#b43b5e"]}
-                      />
+              {/* Finish */}
+              <div className="mt-4 grid gap-3 md:grid-cols-3">
+                {finishes.map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setFinish(f.id)}
+                    className={cx(
+                      "rounded-2xl border p-4 text-left transition",
+                      finish === f.id ? "border-accent bg-accent/10" : "border-border bg-bg hover:bg-muted"
+                    )}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className={cx("text-sm font-semibold", finish === f.id ? "text-accent" : "text-fg")}>{f.title}</div>
+                      <Badge variant={finish === f.id ? "accent" : "muted"}>{f.hint}</Badge>
                     </div>
-                  ) : null}
+                    <div className="mt-2 text-xs text-fg/65">{f.desc}</div>
+                  </button>
+                ))}
+              </div>
 
-                  {base.kind === "french" ? (
-                    <div className="mt-3 grid gap-3 md:grid-cols-2">
-                      <ColorLab
-                        label="Base"
-                        value={base.baseColor}
-                        onChange={(hex) => updateColor("base", hex)}
-                        quickPicks={["#f5f1eb", "#eaded2", "#f2d7df", "#ffffff", "#f7f7f7"]}
-                      />
-                      <ColorLab
-                        label="Punta"
-                        value={base.tipColor}
-                        onChange={(hex) => updateColor("tip", hex)}
-                        quickPicks={["#ffffff", "#f7f7f7", "#f2d7df", "#b43b5e"]}
-                      />
-                    </div>
-                  ) : null}
+              {/* Inspiration import + palette */}
+              <div className="mt-5">
+                <InspirationImport
+                  value={inspiration}
+                  onChange={setInspiration}
+                  onPickColor={(hex) => applyColor(hex)}
+                />
 
-                  {base.kind === "ombre" ? (
-                    <div className="mt-3 grid gap-3 md:grid-cols-2">
-                      <ColorLab
-                        label="De"
-                        value={base.from}
-                        onChange={(hex) => updateColor("from", hex)}
-                        quickPicks={["#f5f1eb", "#eaded2", "#f2d7df", "#d7c0d0", "#b43b5e"]}
-                      />
-                      <ColorLab
-                        label="A"
-                        value={base.to}
-                        onChange={(hex) => updateColor("to", hex)}
-                        quickPicks={["#f2d7df", "#d7c0d0", "#b43b5e", "#ffffff"]}
-                      />
-                      <div className="md:col-span-2 flex items-center justify-end">
+                {palette.length ? (
+                  <div className="mt-4 rounded-2xl border border-border bg-bg p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-semibold">Aplicar paleta</div>
+                        <div className="mt-1 text-xs text-fg/60">Elegí dónde aplicar el color, o usá Auto para llenar todo.</div>
+                      </div>
+                      <div className="flex items-center gap-2">
                         <button
+                          type="button"
                           className={buttonClass({ variant: "secondary" })}
-                          onClick={() =>
-                            setBase((b) => (b.kind === "ombre" ? { ...b, from: b.to, to: b.from } : b))
-                          }
+                          onClick={autoApplyPalette}
                         >
-                          Invertir degradé
+                          Auto aplicar
                         </button>
                       </div>
                     </div>
-                  ) : null}
-                </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {applyTargets.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className={cx(
+                            "rounded-full border px-3 py-1 text-xs font-semibold transition",
+                            effectiveApplyTarget === t.id ? "border-accent bg-accent/10 text-accent" : "border-border bg-card text-fg/80 hover:bg-muted"
+                          )}
+                          onClick={() => setApplyTarget(t.id)}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                      <span className="text-xs text-fg/55">Click en un color de la paleta para aplicarlo.</span>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Color controls */}
+              <div className="mt-5 grid gap-3">
+                {base.kind === "solid" ? (
+                  <ColorLab
+                    label="Color base"
+                    valueHex={base.color}
+                    onChange={(hex) => setBase({ kind: "solid", color: hex })}
+                    palette={[...DEFAULT_PICKS, ...palette]}
+                  />
+                ) : null}
+
+                {base.kind === "french" ? (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <ColorLab
+                      label="Base"
+                      valueHex={base.baseColor}
+                      onChange={(hex) => setBase({ kind: "french", baseColor: hex, tipColor: base.tipColor })}
+                      palette={[...DEFAULT_PICKS, ...palette]}
+                    />
+                    <ColorLab
+                      label="Punta"
+                      valueHex={base.tipColor}
+                      onChange={(hex) => setBase({ kind: "french", baseColor: base.baseColor, tipColor: hex })}
+                      palette={["#ffffff", ...DEFAULT_PICKS, ...palette]}
+                    />
+                  </div>
+                ) : null}
+
+                {base.kind === "ombre" ? (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <ColorLab
+                      label="De"
+                      valueHex={base.from}
+                      onChange={(hex) => setBase({ kind: "ombre", from: hex, to: base.to })}
+                      palette={[...DEFAULT_PICKS, ...palette]}
+                    />
+                    <ColorLab
+                      label="A"
+                      valueHex={base.to}
+                      onChange={(hex) => setBase({ kind: "ombre", from: base.from, to: hex })}
+                      palette={[...DEFAULT_PICKS, ...palette]}
+                    />
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="mt-4 text-xs text-fg/55">
+                Nota: el acabado “Metalizado” habilita el add-on Chrome automáticamente (si está disponible en el servicio sugerido).
               </div>
             </Card>
           ) : null}
@@ -433,15 +568,23 @@ export function NailDesignerClient() {
               </div>
 
               <div className="mt-5 flex flex-col gap-2 sm:flex-row">
-                <button className={buttonClass({ variant: "secondary", className: "w-full" })} onClick={() => saveDesignAndMaybeBook(false)}>
+                <button
+                  className={buttonClass({ variant: "secondary", className: "w-full" })}
+                  onClick={() => saveDesignAndMaybeBook(false)}
+                >
                   Guardar diseño
                 </button>
-                <button className={buttonClass({ className: "w-full justify-between" })} onClick={() => saveDesignAndMaybeBook(true)}>
+                <button
+                  className={buttonClass({ className: "w-full justify-between" })}
+                  onClick={() => saveDesignAndMaybeBook(true)}
+                >
                   Guardar y reservar
                   <Wand2 className="h-4 w-4" />
                 </button>
               </div>
-              <div className="mt-2 text-xs text-fg/55">Se guarda en tu navegador (localStorage). En un producto real esto se asocia a la clienta.</div>
+              <div className="mt-2 text-xs text-fg/55">
+                Se guarda en tu navegador (localStorage). En un producto real esto se asocia a la clienta.
+              </div>
             </Card>
           ) : null}
 
@@ -455,8 +598,79 @@ export function NailDesignerClient() {
           </div>
         </div>
 
-        <div className="space-y-4">
-          <NailPreview shape={shape} base={base} stickers={pickedStickers} />
+        <div className="space-y-4 order-1 lg:order-2">
+
+          
+<div className="sticky top-20 z-20 -mx-2 space-y-4 bg-bg/80 px-2 pb-2 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:backdrop-blur-0"></div>
+<Card className="p-4 shadow-soft">
+  <div className="flex items-center justify-between gap-2">
+    <div className="text-sm font-semibold">Preview</div>
+    <div className="flex items-center gap-1 rounded-2xl bg-muted p-1">
+      <button
+        onClick={() => setPreviewMode("hand")}
+        className={cx(
+          "rounded-xl px-3 py-1 text-xs font-medium transition",
+          previewMode === "hand" ? "bg-card shadow-soft" : "text-fg/70 hover:text-fg"
+        )}
+      >
+        Mano
+      </button>
+      <button
+        onClick={() => setPreviewMode("nails")}
+        className={cx(
+          "rounded-xl px-3 py-1 text-xs font-medium transition",
+          previewMode === "nails" ? "bg-card shadow-soft" : "text-fg/70 hover:text-fg"
+        )}
+      >
+        Uñas
+      </button>
+    </div>
+  </div>
+
+  <div className="mt-3 flex items-center justify-between gap-3">
+    <div className="text-xs text-fg/60">Tono de piel</div>
+    <div className="flex items-center gap-1 rounded-2xl bg-muted p-1">
+      {(["light", "medium", "deep"] as const).map((t) => (
+        <button
+          key={t}
+          onClick={() => setSkinTone(t)}
+          className={cx(
+            "rounded-xl px-3 py-1 text-xs font-medium transition",
+            skinTone === t ? "bg-card shadow-soft" : "text-fg/70 hover:text-fg"
+          )}
+        >
+          {t === "light" ? "Claro" : t === "medium" ? "Medio" : "Oscuro"}
+        </button>
+      ))}
+    </div>
+  </div>
+
+  <div className="mt-3 flex gap-2">
+    <button
+      className={buttonClass({ variant: "secondary", className: "flex-1 justify-center gap-2" })}
+      onClick={copyShareLink}
+    >
+      <Copy className="h-4 w-4" />
+      {copied ? "Copiado" : "Copiar link"}
+    </button>
+    <button
+      className={buttonClass({ variant: "ghost", className: "flex-1 justify-center gap-2" })}
+      onClick={openWhatsAppShare}
+    >
+      <Share2 className="h-4 w-4" />
+      WhatsApp
+    </button>
+  </div>
+
+  <div className="mt-2 text-xs text-fg/55">Tip: el link abre una vista previa + CTA a reservar (y permite editar si querés).</div>
+</Card>
+
+{previewMode === "hand" ? (
+  <HandPreview shape={shape} base={base} stickers={pickedStickers} finish={finish} skin={skinTone} />
+) : (
+  <NailPreview shape={shape} base={base} stickers={pickedStickers} finish={finish} />
+)}
+</div>
 
           <Card className="p-5">
             <div className="text-sm font-semibold">Recomendación (demo)</div>
@@ -472,12 +686,22 @@ export function NailDesignerClient() {
                 <div className="font-semibold">Add-ons sugeridos</div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {recommendation.addOns.length ? (
-                    recommendation.addOns.map((a) => <Badge key={a.id} variant="muted">{a.name}</Badge>)
+                    recommendation.addOns.map((a) => (
+                      <Badge key={a.id} variant="muted">
+                        {a.name}
+                      </Badge>
+                    ))
                   ) : (
                     <span className="text-xs text-fg/60">Ninguno (simple).</span>
                   )}
                 </div>
               </div>
+
+              {inspiration?.imageDataUrl ? (
+                <div className="rounded-2xl border border-border bg-bg p-4 text-xs text-fg/65">
+                  Inspiración guardada en el diseño (demo). Esto es oro para reducir idas y vueltas por WhatsApp.
+                </div>
+              ) : null}
             </div>
           </Card>
 
@@ -491,8 +715,13 @@ export function NailDesignerClient() {
                 designs.map((d) => (
                   <div key={d.id} className="flex items-center justify-between rounded-2xl border border-border bg-bg px-4 py-3">
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold">{d.label}</div>
-                      <div className="mt-0.5 text-xs text-fg/60">Servicio sugerido: {services.find((s) => s.id === d.recommended.serviceId)?.name ?? d.recommended.serviceId}</div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="truncate text-sm font-semibold">{d.label}</div>
+                        {d.inspiration?.imageDataUrl ? <Badge variant="muted">Inspo</Badge> : null}
+                      </div>
+                      <div className="mt-0.5 text-xs text-fg/60">
+                        Servicio sugerido: {services.find((s) => s.id === d.recommended.serviceId)?.name ?? d.recommended.serviceId}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -523,7 +752,7 @@ function DesignerStepper({ step }: { step: Step }) {
   const steps = [
     { n: 1, t: "Forma" },
     { n: 2, t: "Largo" },
-    { n: 3, t: "Base" },
+    { n: 3, t: "Color" },
     { n: 4, t: "Detalles" },
     { n: 5, t: "Complejidad" }
   ] as const;
@@ -547,31 +776,6 @@ function DesignerStepper({ step }: { step: Step }) {
 }
 
 function OptionCard({ active, title, desc, onClick }: { active: boolean; title: string; desc: string; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className={cx(
-        "rounded-2xl border p-4 text-left transition",
-        active ? "border-accent bg-accent/10" : "border-border bg-bg hover:bg-muted"
-      )}
-    >
-      <div className={cx("text-sm font-semibold", active ? "text-accent" : "text-fg")}>{title}</div>
-      <div className="mt-1 text-xs text-fg/65">{desc}</div>
-    </button>
-  );
-}
-
-function FinishCard({
-  active,
-  title,
-  desc,
-  onClick
-}: {
-  active: boolean;
-  title: string;
-  desc: string;
-  onClick: () => void;
-}) {
   return (
     <button
       onClick={onClick}

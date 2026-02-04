@@ -2,13 +2,11 @@
 
 import type { NailBase, NailFinish, NailShape } from "@/types";
 import { cx } from "@/lib/format";
-import { darken, lighten } from "@/lib/color";
 
 function fillForBase(base: NailBase) {
-  const finish: NailFinish = (base.finish ?? "glossy") as NailFinish;
-  if (base.kind === "solid") return { base: base.color, tip: null, ombre: null, finish };
-  if (base.kind === "french") return { base: base.baseColor, tip: base.tipColor, ombre: null, finish };
-  return { base: base.from, tip: null, ombre: { from: base.from, to: base.to }, finish };
+  if (base.kind === "solid") return { base: base.color, tip: null, ombre: null };
+  if (base.kind === "french") return { base: base.baseColor, tip: base.tipColor, ombre: null };
+  return { base: base.from, tip: null, ombre: { from: base.from, to: base.to } };
 }
 
 function pathForShape(shape: NailShape) {
@@ -27,18 +25,88 @@ function pathForShape(shape: NailShape) {
   }
 }
 
-export function NailPreview({ shape, base, stickers }: { shape: NailShape; base: NailBase; stickers: string[] }) {
+function FinishOverlay({ id, path, finish }: { id: string; path: string; finish?: NailFinish }) {
+  const f = finish ?? "glossy";
+  if (f === "matte") {
+    // Matte: menos brillo (overlay sutil)
+    return <path d={path} fill="#000" opacity="0.06" />;
+  }
+
+  if (f === "metallic") {
+    return (
+      <>
+        <defs>
+          {/* Reflejo base tipo “chrome” */}
+          <linearGradient id={`metal_${id}`} x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.30" />
+            <stop offset="18%" stopColor="#ffffff" stopOpacity="0.05" />
+            <stop offset="36%" stopColor="#000000" stopOpacity="0.10" />
+            <stop offset="55%" stopColor="#ffffff" stopOpacity="0.18" />
+            <stop offset="72%" stopColor="#000000" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0.24" />
+          </linearGradient>
+
+          {/* Banda especular diagonal que “barre” */}
+          <linearGradient id={`shine_${id}`} x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0" />
+            <stop offset="35%" stopColor="#ffffff" stopOpacity="0.0" />
+            <stop offset="55%" stopColor="#ffffff" stopOpacity="0.34" />
+            <stop offset="70%" stopColor="#ffffff" stopOpacity="0" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+          </linearGradient>
+
+          <clipPath id={`clip_${id}`}>
+            <path d={path} />
+          </clipPath>
+        </defs>
+
+        {/* overlay base */}
+        <path d={path} fill={`url(#metal_${id})`} opacity="0.95" />
+
+        {/* shine animado (clippeado a la uña) */}
+        <g clipPath={`url(#clip_${id})`}>
+          <rect
+            className="nail-metallic-shine"
+            x={-40}
+            y={0}
+            width={140}
+            height={96}
+            fill={`url(#shine_${id})`}
+            opacity={0.75}
+          />
+        </g>
+      </>
+    );
+  }
+
+  // Glossy
+  return (
+    <>
+      <defs>
+        <linearGradient id={`shine_${id}`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.28" />
+          <stop offset="50%" stopColor="#ffffff" stopOpacity="0.06" />
+          <stop offset="90%" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={path} fill={`url(#shine_${id})`} />
+    </>
+  );
+}
+
+export function NailPreview({
+  shape,
+  base,
+  stickers,
+  finish
+}: {
+  shape: NailShape;
+  base: NailBase;
+  stickers: string[];
+  finish?: NailFinish;
+}) {
   const colors = fillForBase(base);
   const path = pathForShape(shape);
-
-  function metallicStops(hex: string) {
-    return {
-      s1: darken(hex, 0.2),
-      s2: lighten(hex, 0.25),
-      s3: darken(hex, 0.08),
-      s4: lighten(hex, 0.18)
-    };
-  }
 
   return (
     <div className="rounded-3xl border border-border bg-card p-5 shadow-soft">
@@ -49,8 +117,9 @@ export function NailPreview({ shape, base, stickers }: { shape: NailShape; base:
 
       <div className="mt-4 flex items-end justify-between gap-3">
         {Array.from({ length: 5 }).map((_, i) => (
-          <svg key={i} viewBox="0 0 64 96" className={cx("h-20 w-14", i === 2 ? "-translate-y-1" : "")}>
-            {/* Base fill */}
+          <svg key={i} viewBox="0 0 64 96" className={cx("h-20 w-14", i === 2 ? "-translate-y-1" : "")}
+            aria-hidden
+          >
             {colors.ombre ? (
               <>
                 <defs>
@@ -62,68 +131,23 @@ export function NailPreview({ shape, base, stickers }: { shape: NailShape; base:
                 <path d={path} fill={`url(#ombre_${i})`} />
               </>
             ) : (
-              <>
-                {colors.finish === "metallic" ? (
-                  <>
-                    <defs>
-                      {(() => {
-                        const m = metallicStops(colors.base);
-                        return (
-                          <linearGradient id={`metal_${i}`} x1="0" x2="1" y1="0" y2="1">
-                            <stop offset="0%" stopColor={m.s1} />
-                            <stop offset="28%" stopColor={m.s2} />
-                            <stop offset="55%" stopColor={m.s3} />
-                            <stop offset="100%" stopColor={m.s4} />
-                          </linearGradient>
-                        );
-                      })()}
-                    </defs>
-                    <path d={path} fill={`url(#metal_${i})`} />
-                  </>
-                ) : (
-                  <path d={path} fill={colors.base} />
-                )}
-              </>
+              <path d={path} fill={colors.base} />
             )}
 
-            {/* For ombré + metallic: overlay a subtle specular gradient */}
-            {colors.finish === "metallic" && colors.ombre ? (
-              <>
-                <defs>
-                  {(() => {
-                    const m = metallicStops(colors.base);
-                    return (
-                      <linearGradient id={`metal_overlay_${i}`} x1="0" x2="1" y1="0" y2="1">
-                        <stop offset="0%" stopColor={m.s2} stopOpacity="0.45" />
-                        <stop offset="55%" stopColor={m.s1} stopOpacity="0.25" />
-                        <stop offset="100%" stopColor={m.s4} stopOpacity="0.4" />
-                      </linearGradient>
-                    );
-                  })()}
-                </defs>
-                <path d={path} fill={`url(#metal_overlay_${i})`} opacity="0.55" />
-              </>
-            ) : null}
-
-            {/* Finish overlays */}
-            {colors.finish === "glossy" ? (
-              <>
-                <defs>
-                  <linearGradient id={`shine_${i}`} x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="#ffffff" stopOpacity="0.55" />
-                    <stop offset="55%" stopColor="#ffffff" stopOpacity="0.05" />
-                    <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-                <path d={path} fill={`url(#shine_${i})`} opacity="0.6" />
-              </>
-            ) : null}
-
-            {colors.finish === "matte" ? <path d={path} fill="#000000" opacity="0.05" /> : null}
-
             {colors.tip ? (
-              <path d={path} fill="none" stroke={colors.tip} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" opacity="0.9" />
+              <path
+                d={path}
+                fill="none"
+                stroke={colors.tip}
+                strokeWidth="6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.9"
+              />
             ) : null}
+
+            {/* top coat / material */}
+            <FinishOverlay id={`n${i}`} path={path} finish={finish} />
 
             {/* detalles simples (stickers mock) */}
             {stickers.includes("line") ? <path d="M20 55 L44 40" stroke="#111" strokeWidth="2" opacity="0.35" /> : null}
@@ -133,8 +157,12 @@ export function NailPreview({ shape, base, stickers }: { shape: NailShape; base:
                 <circle cx="38" cy="58" r="2" fill="#111" opacity="0.25" />
               </>
             ) : null}
-            {stickers.includes("heart") ? <path d="M32 56 C29 52 24 52 24 57 C24 61 28 63 32 67 C36 63 40 61 40 57 C40 52 35 52 32 56 Z" fill="#111" opacity="0.18" /> : null}
-            {stickers.includes("star") ? <path d="M32 45 L35 52 L43 52 L37 57 L39 64 L32 60 L25 64 L27 57 L21 52 L29 52 Z" fill="#111" opacity="0.16" /> : null}
+            {stickers.includes("heart") ? (
+              <path d="M32 56 C29 52 24 52 24 57 C24 61 28 63 32 67 C36 63 40 61 40 57 C40 52 35 52 32 56 Z" fill="#111" opacity="0.18" />
+            ) : null}
+            {stickers.includes("star") ? (
+              <path d="M32 45 L35 52 L43 52 L37 57 L39 64 L32 60 L25 64 L27 57 L21 52 L29 52 Z" fill="#111" opacity="0.16" />
+            ) : null}
             {stickers.includes("flower") ? (
               <>
                 <circle cx="32" cy="56" r="2" fill="#111" opacity="0.18" />
@@ -148,9 +176,7 @@ export function NailPreview({ shape, base, stickers }: { shape: NailShape; base:
         ))}
       </div>
 
-      <div className="mt-4 text-xs text-fg/60">
-        El objetivo es decisión rápida: este preview guía el upsell y la técnica recomendada.
-      </div>
+      <div className="mt-4 text-xs text-fg/60">El objetivo es decisión rápida: este preview guía el upsell y la técnica recomendada.</div>
     </div>
   );
 }

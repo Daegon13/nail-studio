@@ -40,7 +40,7 @@ export const services: Service[] = [
     addons: [
       { id: "a-nailart-2", name: "Nail art x2", price: 250, durationMin: 20, tag: "popular" },
       { id: "a-refuerzo", name: "Refuerzo (builder)", price: 200, durationMin: 15, tag: "value" },
-      { id: "a-chrome", name: "Efecto chrome / metalizado", price: 220, durationMin: 15, tag: "popular" },
+      { id: "a-chrome", name: "Efecto chrome/metalizado", price: 280, durationMin: 15, tag: "popular" },
       { id: "a-cuticula", name: "Hidratación de cutícula", price: 150, durationMin: 10, tag: "care" }
     ],
     hero: true
@@ -55,7 +55,7 @@ export const services: Service[] = [
     addons: [
       { id: "a-reparacion", name: "Reparación de uña", price: 120, durationMin: 10, tag: "value" },
       { id: "a-diseno", name: "Extra diseño (detalle)", price: 180, durationMin: 15, tag: "popular" },
-      { id: "a-chrome", name: "Efecto chrome / metalizado", price: 220, durationMin: 15, tag: "popular" },
+      { id: "a-chrome", name: "Efecto chrome/metalizado", price: 280, durationMin: 15, tag: "popular" },
       { id: "a-cuticula", name: "Hidratación de cutícula", price: 150, durationMin: 10, tag: "care" }
     ],
     hero: true
@@ -70,7 +70,7 @@ export const services: Service[] = [
     addons: [
       { id: "a-nailart-2", name: "Nail art x2", price: 250, durationMin: 20, tag: "popular" },
       { id: "a-diseno", name: "Extra diseño (detalle)", price: 180, durationMin: 15, tag: "popular" },
-      { id: "a-chrome", name: "Efecto chrome / metalizado", price: 220, durationMin: 15, tag: "popular" },
+      { id: "a-chrome", name: "Efecto chrome/metalizado", price: 280, durationMin: 15, tag: "popular" },
       { id: "a-reparacion", name: "Reparación de uña", price: 120, durationMin: 10, tag: "value" }
     ],
     hero: true

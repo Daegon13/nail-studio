@@ -17,20 +17,25 @@ export type AddOn = {
   tag?: "popular" | "value" | "care";
 };
 
-// --- Nail Designer (option A: "Designer Lite") ---
+// --- Nail Designer (Designer Lite + Inspiration) ---
 export type NailShape = "almendra" | "coffin" | "square" | "oval";
 export type NailLength = "corto" | "medio" | "largo";
 
-// Material/finish for the base color. Kept optional for backwards compatibility
-// with previously persisted designs in localStorage.
-export type NailFinish = "matte" | "glossy" | "metallic";
-
 export type NailBase =
-  | { kind: "solid"; color: string; finish?: NailFinish }
-  | { kind: "french"; baseColor: string; tipColor: string; finish?: NailFinish }
-  | { kind: "ombre"; from: string; to: string; finish?: NailFinish };
+  | { kind: "solid"; color: string }
+  | { kind: "french"; baseColor: string; tipColor: string }
+  | { kind: "ombre"; from: string; to: string };
 
 export type NailComplexity = "simple" | "media" | "pro";
+export type NailFinish = "glossy" | "matte" | "metallic";
+
+export type Inspiration = {
+  /** Compressed data url (jpeg) to keep localStorage small */
+  imageDataUrl?: string;
+  /** Extracted palette as hex colors */
+  palette?: string[];
+  fileName?: string;
+};
 
 export type NailDesign = {
   id: string;
@@ -40,6 +45,8 @@ export type NailDesign = {
   base: NailBase;
   stickers: ("line" | "dots" | "heart" | "star" | "flower")[];
   complexity: NailComplexity;
+  finish?: NailFinish;
+  inspiration?: Inspiration;
 
   // Derived values used to connect with booking flow
   label: string;
@@ -49,6 +56,18 @@ export type NailDesign = {
     addOnIds: string[];
     notes: string;
   };
+};
+
+export type DesignSnapshot = {
+  id: string;
+  label: string;
+  shape: NailShape;
+  length: NailLength;
+  base: NailBase;
+  stickers: NailDesign["stickers"];
+  complexity: NailComplexity;
+  finish?: NailFinish;
+  inspiration?: Inspiration;
 };
 
 export type Service = {
@@ -108,21 +127,13 @@ export type Appointment = {
   serviceId: string;
   techniqueId: string;
   startISO: string;
-  endISO: string;        // service end
+  endISO: string; // service end
   blockedEndISO: string; // includes buffer
   addOnIds: string[];
   total: number;
   client: { name: string; phone: string; email?: string };
   notes?: string;
-  design?: {
-    id: string;
-    label: string;
-    shape: NailShape;
-    length: NailLength;
-    base: NailBase;
-    stickers: NailDesign["stickers"];
-    complexity: NailComplexity;
-  };
+  design?: DesignSnapshot;
   noShowRisk: { score: number; label: "bajo" | "medio" | "alto" };
   status: BookingStatus;
 };

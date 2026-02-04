@@ -5,6 +5,8 @@ import { services, techniques, studio, rules } from "@/data/nails";
 import { useDraftStore } from "@/store/draftStore";
 import { useDesignStore } from "@/store/designStore";
 import { useStudioStore } from "@/store/studioStore";
+import { decodeSharePayload } from "@/lib/share";
+import type { Inspiration, NailBase, NailComplexity, NailFinish, NailLength, NailShape } from "@/types";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button, buttonClass } from "@/components/ui/Button";
@@ -22,12 +24,25 @@ import { ConfirmTools } from "@/components/booking/ConfirmTools";
 import { ChevronLeft, ChevronRight, CheckCircle2 } from "lucide-react";
 import { addMinutes } from "date-fns";
 
+type SharePayloadV1 = {
+  v: 1;
+  shape: NailShape;
+  length: NailLength;
+  base: NailBase;
+  finish?: NailFinish;
+  stickers: string[];
+  complexity: NailComplexity;
+  inspiration?: { palette?: string[]; fileName?: string };
+};
+
 export function BookingFlow({
   preselectServiceId,
-  designId
+  designId,
+  shareToken
 }: {
   preselectServiceId?: string | null;
   designId?: string | null;
+  shareToken?: string | null;
 }) {
   const draft = useDraftStore();
   const set = useDraftStore((s) => s.set);
@@ -40,7 +55,9 @@ export function BookingFlow({
   const [confirmedId, setConfirmedId] = useState<string | null>(null);
 
   const designs = useDesignStore((s) => s.designs);
+  const saveDesign = useDesignStore((s) => s.save);
   const designAppliedRef = useRef<string | null>(null);
+  const shareAppliedRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (preselectServiceId && !draft.serviceId && !designId) {
@@ -48,6 +65,42 @@ export function BookingFlow({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preselectServiceId]);
+
+  // If the user comes from /share?d=..., we import the payload into the design store (localStorage)
+  // and apply the same prefill logic as /disenador -> /reservar.
+  // This keeps the rest of the booking flow untouched and makes the feature "real" without backend.
+  useEffect(() => {
+    if (!shareToken) return;
+    if (shareAppliedRef.current === shareToken) return;
+    const payload = decodeSharePayload<SharePayloadV1>(shareToken);
+    if (!payload || payload.v !== 1) return;
+
+    const inspiration: Inspiration | undefined = payload.inspiration?.palette?.length
+      ? { palette: payload.inspiration.palette, fileName: payload.inspiration.fileName }
+      : undefined;
+
+    const imported = saveDesign({
+      shape: payload.shape,
+      length: payload.length,
+      base: payload.base,
+      finish: payload.finish ?? "glossy",
+      stickers: (payload.stickers ?? []) as any,
+      complexity: payload.complexity ?? "simple",
+      inspiration
+    });
+
+    set({
+      designId: imported.id,
+      serviceId: imported.recommended.serviceId,
+      techniqueId: imported.recommended.techniqueId,
+      addOnIds: imported.recommended.addOnIds,
+      notes: imported.recommended.notes,
+      step: 3
+    });
+
+    shareAppliedRef.current = shareToken;
+    designAppliedRef.current = imported.id; // prevents duplicate re-apply effect
+  }, [shareToken, saveDesign, set]);
 
   // If the user comes from /disenador, we prefill the flow with the recommended service/technique/add-ons.
   // This makes the demo feel like a "real product" and improves conversion.
@@ -229,7 +282,9 @@ export function BookingFlow({
             length: design.length,
             base: design.base,
             stickers: design.stickers,
-            complexity: design.complexity
+            complexity: design.complexity,
+            finish: design.finish,
+            inspiration: design.inspiration
           }
         : undefined,
       client: {

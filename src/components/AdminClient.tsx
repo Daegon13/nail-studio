@@ -112,6 +112,9 @@ export function AdminClient() {
                             {a.design ? (
                               <>
                                 {" "}· <span className="font-medium">Diseño</span>: {a.design.label}
+                                {a.design.inspiration?.imageDataUrl ? (
+                                  <Badge variant="muted" className="ml-2">Inspo</Badge>
+                                ) : null}
                               </>
                             ) : null}
                           </div>
