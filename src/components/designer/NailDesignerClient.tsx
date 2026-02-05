@@ -15,7 +15,6 @@ import { HandPreview } from "@/components/designer/HandPreview";
 import { ColorLab } from "@/components/designer/ColorLab";
 import { InspirationImport } from "@/components/designer/InspirationImport";
 import { Copy, Share2, Trash2, Wand2 } from "lucide-react";
-import { EditorAccordion } from "@/components/designer/EditorAccordion";
 
 type Step = 1 | 2 | 3 | 4 | 5;
 
@@ -318,8 +317,8 @@ function openWhatsAppShare() {
         </div>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[1.3fr_0.7fr]">
-        <div className="space-y-4 order-2 lg:order-1">
+      <div className="grid gap-6 md:grid-cols-[1.3fr_0.7fr]">
+        <div className="space-y-4">
           <DesignerStepper step={step} />
 
           {step === 1 ? (
@@ -598,10 +597,9 @@ function openWhatsAppShare() {
           </div>
         </div>
 
-        <div className="space-y-4 order-1 lg:order-2">
-
+        <div className="space-y-4">
           
-<div className="sticky top-20 z-20 -mx-2 space-y-4 bg-bg/80 px-2 pb-2 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:backdrop-blur-0"></div>
+
 <Card className="p-4 shadow-soft">
   <div className="flex items-center justify-between gap-2">
     <div className="text-sm font-semibold">Preview</div>
@@ -670,7 +668,6 @@ function openWhatsAppShare() {
 ) : (
   <NailPreview shape={shape} base={base} stickers={pickedStickers} finish={finish} />
 )}
-</div>
 
           <Card className="p-5">
             <div className="text-sm font-semibold">Recomendación (demo)</div>
